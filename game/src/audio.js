@@ -1,5 +1,6 @@
 import { createRandom } from './random.js';
 import { ART } from './config.js';
+import { soundtrack } from './soundtrack.js';
 
 // Synthesised sound: an engine hum whose pitch follows speed, and a
 // skid hiss when the tyres slide. Everything is built from oscillators,
@@ -14,6 +15,7 @@ export function createAudio() {
   let skidGain = null;
   let skidSource = null;
   let started = false;
+  let master,score,muted=false;
 
   function ensure() {
     if (started) return;
@@ -22,6 +24,8 @@ export function createAudio() {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) return;
       context = new AudioContext();
+      master=context.createGain();master.gain.value=muted?0:.72;
+      const limiter=context.createDynamicsCompressor();master.connect(limiter).connect(context.destination);
       engineOsc = context.createOscillator();
       engineOsc.type = 'sawtooth';
       engineOsc.frequency.value = 55;
@@ -36,7 +40,7 @@ export function createAudio() {
       engineOsc.connect(engineFilter);
       engineOsc2.connect(engineFilter);
       engineFilter.connect(engineGain);
-      engineGain.connect(context.destination);
+      const duck=context.createGain();duck.connect(master);engineGain.connect(duck);
       engineOsc.start();
       engineOsc2.start();
 
@@ -56,8 +60,14 @@ export function createAudio() {
       skidGain.gain.value = 0;
       skidSource.connect(skidFilter);
       skidFilter.connect(skidGain);
-      skidGain.connect(context.destination);
+      skidGain.connect(master);
       skidSource.start();
+      score=soundtrack(context,master,buffer,duck);
+      document.addEventListener('visibilitychange',()=>{
+        score.visible(!document.hidden);
+        if(document.hidden)context.suspend().catch(()=>{});
+        else context.resume().catch(()=>{});
+      });
     } catch {
       context = null;
     }
@@ -72,15 +82,20 @@ export function createAudio() {
       }
     },
     /** Engine pitch from speed (0..maxSpeed), skid hiss when sliding. */
-    update(speed, maxSpeed, sliding, racing) {
+    toggle(){muted=!muted;if(master)master.gain.setTargetAtTime(muted?0:.72,context.currentTime,.025);return muted;},
+    update(speed, maxSpeed, sliding, enabled,race) {
       if (!context || !engineOsc) return;
       try {
-        const ratio = Math.max(0, Math.min(1, speed / maxSpeed));
-        const target = racing ? 0.045 + ratio * 0.05 : 0;
+        const ratio = Math.max(0, Math.min(1.4, speed / maxSpeed));
+        const racing=enabled&&race.phase==='racing';
+        score?.update(race,enabled);
+        const grid=enabled&&race.phase==='countdown',p=race.cars[0];
+        const target = racing||grid ? 0.027 + ratio * 0.032 : 0;
         engineGain.gain.setTargetAtTime(target, context.currentTime, 0.08);
-        engineOsc.frequency.setTargetAtTime(52 + ratio * 165, context.currentTime, 0.06);
-        engineOsc2.frequency.setTargetAtTime(104 + ratio * 330, context.currentTime, 0.06);
-        skidGain.gain.setTargetAtTime(sliding && racing ? 0.05 : 0, context.currentTime, 0.05);
+        const rev=grid?(race.launchRPM||0):ratio*.64+(ratio*4.65%1)*.36;
+        engineOsc.frequency.setTargetAtTime(52+rev*170,context.currentTime,.06);
+        engineOsc2.frequency.setTargetAtTime(104+rev*340,context.currentTime,.06);
+        skidGain.gain.setTargetAtTime(racing&&(sliding||p.offTrack||p.surface==='sand')?.055:0,context.currentTime,.05);
       } catch {
         // Audio is decoration; never let it interrupt the game.
       }

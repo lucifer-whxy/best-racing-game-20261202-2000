@@ -1,19 +1,18 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sunset Ridge Grand Prix</title>
-<style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #10140f; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  /* Read aloud, never shown: the status line screen readers announce. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-</style>
-</head>
-<body>
-<canvas id="game" aria-label="Sunset Ridge Grand Prix: a top-down racing game. Drive three laps of the Sunset Ridge circuit against three rivals."></canvas>
-<p id="status" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sunset Ridge Grand Prix</title><link rel="stylesheet" href="./style.css"></head>
+<body><main id="stage">
+<canvas id="game" width="1280" height="720" aria-label="Sunset Ridge Grand Prix racing circuit"></canvas>
+<section id="garage" aria-label="Race setup">
+<header class="poster-title"><span class="wordmark"><i></i> SR &nbsp;/&nbsp; MOTOR CLUB</span><h1>SUNSET<br>RIDGE</h1><b>G R A N D &nbsp; P R I X</b></header>
+<div class="setup"><div class="courses"><h2>Choose your circuit</h2><div class="track-list" id="track-list"></div><p id="event-info"></p></div>
+<div class="settings"><div class="setting"><label for="mode">EVENT</label><select id="mode"><option>Quick Race</option><option>Grand Prix</option><option>Championship</option><option>Time Trial</option><option>Last to First</option></select></div>
+<div class="setting" id="tyre-choice" hidden><label for="compound">STARTING TYRE</label><select id="compound"><option>Soft</option><option>Hard</option></select></div>
+<div class="setting" id="ghost-choice" hidden><label for="target">GHOST TARGET</label><select id="target"><option>Gold</option><option>Silver</option><option>Bronze</option><option>PB</option></select></div>
+<div class="setting"><label for="difficulty">DIFFICULTY</label><select id="difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option></select></div>
+<div class="setting"><span>LIVERY &nbsp; / &nbsp; 07</span><div id="colors"></div></div>
+<div class="launch"><button id="start">START RACE <span>↗</span></button><button id="qualify" title="Run one timed lap to set the starting grid">QUALIFY · 1 LAP</button></div></div></div>
+<footer><span><kbd>W / S</kbd> GAS / BRAKE　<kbd>A / D</kbd> STEER</span><span><kbd>SPACE / SHIFT</kbd> DRIFT</span><span><kbd>N</kbd> NITRO</span><span><kbd>B</kbd> BOX</span><span><kbd>P</kbd> PAUSE</span><strong id="format"></strong></footer>
+</section>
+<div id="actions" hidden><button id="sound" aria-label="Toggle sound" aria-pressed="true">M　 ON</button><button id="pit" aria-label="Request or cancel tyre change">B &nbsp; BOX</button><button id="camera" aria-label="Switch cockpit or bonnet camera">C &nbsp; VIEW</button><button id="pause" aria-label="Pause or resume">Ⅱ</button></div>
+<div id="modal" hidden></div><p id="status" role="status" aria-live="polite"></p>
+</main><script type="module" src="./src/main.js"></script></body></html>

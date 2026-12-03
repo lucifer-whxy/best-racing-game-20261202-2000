@@ -1,241 +1,137 @@
-// Boot and the one loop: input is read every frame, the race advances in
-// fixed 1/60 s steps (several in a slow frame, none in a fast one), and the
-// renderer paints what is there. The race moves between title, countdown,
-// racing and finished, with pause over the top of any of them.
-//
-// ?seed=N fixes the decoration layout. ?shot=start|race|battle|finish
-// (with &seed=N) stages that scene instead of running the loop, paints it
-// twice and sets window.__shotReady for a screenshot.
-
-import { createRandom } from './random.js';
-import { ART, BEST_KEY, CAR, RACERS, SKID_LIFE, STEP } from './config.js';
-import { createTrack } from './track.js';
-import { advanceLapDistance, createCar, separateCars, stepCar } from './car.js';
-import { createRival, driveAutopilot, driveRival } from './opponents.js';
-import {
-  PHASE_COUNTDOWN,
-  PHASE_FINISHED,
-  PHASE_RACING,
-  PHASE_TITLE,
-  createRace,
-  startCountdown,
-  stepRace,
-} from './race.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
+import { ART, CAR, COURSES, LIVERIES, STEP } from './config.js';
 import { createAudio } from './audio.js';
+import { createTrack } from './track.js';
+import { createInput } from './input.js';
 import { createRenderer } from './render.js';
+import { createEvent } from './event.js';
+import { championship, createGarage, showResults, showStartingGrid } from './garage.js';
+import { qualifyingGrid,serviceTap } from './strategy.js';
 import { stageShot } from './shots.js';
 
-/** The longest frame the loop catches up on; a longer stall is dropped. */
-const MAX_FRAME = 0.25;
-
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : ART.seed;
-const effectsRandom = createRandom(seed);
-
-const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const track = createTrack(seed);
-const cars = RACERS.map((def, i) => createCar(def, 0, 0, 0));
-const race = createRace(track, cars);
-const rivals = cars.slice(1).map((car, i) => createRival(car, i));
-const renderer = createRenderer(canvas);
-const audio = createAudio();
-const skidMarks = [];
-const particles = [];
-
-// Handles for play-testing and screenshots: a driver can read the race and
-// steer the player's car with simulated keys from the live state.
-window.__race = race;
-window.__track = track;
-
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
+const q=new URLSearchParams(location.search), shot=q.get('shot');
+const parsed=Number.parseInt(q.get('seed'),10),seed=Number.isFinite(parsed)?parsed:ART.seed;
+const ids=Object.keys(COURSES);
+const tracks=Object.fromEntries(ids.map(id=>[id,createTrack(seed,id)]));
+const requested=q.get('track');
+const setup={track:ids.includes(requested)?requested:shot==='race'?'desert':shot==='battle'?'neon':'ridge',
+  difficulty:'Normal',mode:shot==='finish'?'Championship':'Quick Race',compound:'Soft',target:'Gold',livery:LIVERIES[0]};
+const canvas=document.querySelector('#game'),modal=document.querySelector('#modal'),actions=document.querySelector('#actions');
+const renderer=createRenderer(canvas),audio=createAudio();
+const garage=createGarage(canvas,tracks,setup,()=>newSeries(false),()=>newSeries(true));
+const status=document.querySelector('#status');
+let event,cup=null,paused=false,overview=true,bank=0,last=null,onMenu=true,withQualifying=false,gridRows=null;
+const input=createInput(command);
+if(!shot)for(const gesture of ['pointerdown','keydown'])window.addEventListener(gesture,()=>audio.unlock(),{once:true});
+function selectEvent(id){
+  event=createEvent(tracks[id],setup,!shot);
+  window.__race=event.race;window.__track=event.race.track;
 }
-
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best time then lasts this visit only.
-  }
+function menu(){
+  paused=false;onMenu=true;cup=null;bank=0;last=null;
+  gridRows=null;setup.session='race';setup.grid=null;
+  selectEvent(setup.track);event.race.phase='title';
+  modal.hidden=true;actions.hidden=true;garage.show();input.clear();
+  status.textContent='Sunset Ridge Grand Prix. Choose a circuit, then start your race.';
 }
-
-function runShot(name) {
-  const scene = stageShot(name, race, rivals);
-  let painted = 0;
-  function paint() {
-    renderer.draw({ race, skidMarks, particles, bestMs: 0, paused: false });
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-  void scene;
+function newSeries(qualify=false){
+  const pos=ids.indexOf(setup.track);
+  cup=setup.mode==='Championship'?championship([...ids.slice(pos),...ids.slice(0,pos)]):null;
+  withQualifying=qualify;setup.session=qualify?'qualifying':'race';setup.grid=null;gridRows=null;
+  start(cup?cup.order[0]:setup.track);
 }
-
-function runGame() {
-  const input = createInput(canvas);
-  let bestMs = readBest();
-  let paused = false;
-  let accumulator = 0;
-  let last = performance.now();
-
-  function announce(message) {
-    status.textContent = message;
+function start(id){
+  audio.unlock();onMenu=false;paused=false;overview=false;bank=0;last=null;input.clear();
+  document.activeElement?.blur?.();garage.hide();modal.hidden=true;actions.hidden=false;
+  selectEvent(id);
+  document.querySelector('#pit').hidden=event.race.cars.length===1;
+  document.querySelector('#pit').textContent='B　 BOX';
+  status.textContent=COURSES[id].name+'. Hold for the lights.';
+}
+function next(){
+  if(gridRows){setup.grid=gridRows.map(r=>r.name);gridRows=null;setup.session='race';start(event.race.track.id);return;}
+  if(cup&&cup.round<2){cup.round++;setup.grid=null;setup.session=withQualifying?'qualifying':'race';start(cup.order[cup.round]);}else newSeries(withQualifying);
+}
+function finish(){
+  if(event.race.qualifying){
+    actions.hidden=true;
+    const p=event.race.cars[0];
+    gridRows=qualifyingGrid(event.race.track,setup.difficulty,p.finished?p.finishTime:Infinity);
+    showStartingGrid(event.race.track,gridRows,setup.livery,next,menu);
+    status.textContent='Qualifying complete. Your starting position is '+(1+gridRows.findIndex(r=>r.name==='YOU'));
+    return;
   }
-
-  function beginRace() {
-    audio.unlock();
-    skidMarks.length = 0;
-    particles.length = 0;
-    startCountdown(race);
-    announce('Lights out in 3… 2… 1…');
+  if(cup)cup.score(event.race.results);
+  actions.hidden=true;status.textContent=event.race.message;
+  showResults(event,cup,{next,back:menu});
+}
+function pause(){
+  if(onMenu||event.race.phase==='finished'||shot)return;
+  paused=!paused;bank=0;last=null;input.clear();
+  modal.hidden=!paused;actions.hidden=paused;
+  if(paused){
+    modal.innerHTML='<div class="result-card"><small>'+event.race.track.course.name.toUpperCase()+'</small><h2>PAUSED</h2><p>WASD or arrows to drive. Hold Space or Shift while steering. Release on blue, orange or violet sparks for a boost.</p><p>N spends 25% nitro. B books the next pit entry. In a Grand Prix, tap Space when the service marker turns green.</p><div class="buttons"><button id="resume" class="primary">RESUME ↗</button><button id="return" class="secondary">GARAGE</button></div></div>';
+    modal.querySelector('#resume').onclick=pause;modal.querySelector('#return').onclick=menu;
   }
-
-  function finishRace() {
-    const totalMs = Math.round(race.cars[0].finishTime * 1000);
-    if (bestMs === 0 || totalMs < bestMs) {
-      bestMs = totalMs;
-      saveBest(bestMs);
-    }
-    announce(race.message);
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    const click = input.takeClick();
-    const button = click ? renderer.hitButton(click.x, click.y) : null;
-    if (actions & ACTION_PAUSE) {
-      if (race.phase === PHASE_RACING || race.phase === PHASE_COUNTDOWN) {
-        paused = !paused;
-        announce(paused ? 'Paused.' : 'Racing.');
+  status.textContent=paused?'Paused.':'Racing.';
+}
+function command(code){
+  if(shot)return;
+  if(code==='Enter'){
+    if(onMenu)newSeries();else if(paused)pause();else if(event.race.phase==='finished')next();
+  }else if((code==='KeyP'||code==='Escape')&&!onMenu)pause();
+  else if(code==='KeyC'&&!onMenu&&!paused)overview=!overview;
+  else if(code==='Space'&&!onMenu&&!paused)serviceTap(event.race.cars[0]);
+  else if(code==='KeyB')box();
+  else if(code==='KeyM')sound();
+}
+function sound(){const muted=audio.toggle();const b=document.querySelector('#sound');b.textContent=muted?'M　 OFF':'M　 ON';b.setAttribute('aria-pressed',String(!muted));}
+document.querySelector('#sound').onclick=()=>{sound();document.activeElement.blur();};
+function box(){
+  const race=event.race,p=race.cars[0];
+  if(onMenu||paused||race.phase!=='racing'||p.pit||p.finished||race.cars.length===1)return;
+  p.box=!p.box;document.querySelector('#pit').textContent=p.box?'B　 CANCEL':'B　 BOX';
+  status.textContent=p.box?'Tyres ready. Entering the pits next time past the start line.':'Pit request cancelled.';
+}
+document.querySelector('#pit').onclick=()=>{box();document.activeElement.blur();};
+document.querySelector('#pause').onclick=pause;
+document.querySelector('#camera').onclick=()=>{overview=!overview;document.activeElement.blur();};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!onMenu&&!paused&&event.race.phase!=='finished')pause();});
+function paint(){
+  if(onMenu)garage.draw();else renderer.draw(event.race,event.fx,overview,event.sampleGhost());
+}
+function frame(time){
+  if(!onMenu&&!paused&&event.race.phase!=='finished'){
+    bank+=last===null?0:Math.max(0,Math.min(.2,(time-last)/1000));
+    while(bank>=STEP){
+      event.step(input.drive());bank-=STEP;
+      // Let the chequered flag breathe, then complete outstanding AI laps
+      // with the normal fixed-step physics so the table has real times.
+      if(event.race.finishAt && event.race.raceTime-event.race.finishAt>1.1){
+        for(let i=0;i<360 && event.race.phase!=='finished';i++)event.step(null);
       }
+      if(event.race.phase==='finished'){finish();bank=0;break;}
     }
-    if (button === 'pause' && (race.phase === PHASE_RACING || race.phase === PHASE_COUNTDOWN)) {
-      paused = !paused;
-      announce(paused ? 'Paused.' : 'Racing.');
-      return;
-    }
-    if (paused) {
-      if (button === 'resume' || actions & ACTION_CONFIRM) {
-        paused = false;
-        announce('Racing.');
-      }
-      return;
-    }
-    if (button === 'start' || button === 'restart' || (actions & ACTION_CONFIRM && (race.phase === PHASE_TITLE || race.phase === PHASE_FINISHED))) {
-      beginRace();
-    }
+    if(!event.race.cars[0].box && document.querySelector('#pit').textContent.includes('CANCEL'))document.querySelector('#pit').textContent='B　 BOX';
+    paint();
   }
-
-  function addSkids(car) {
-    if (!car.sliding || Math.abs(car.speed) < 120) return;
-    const backX = car.x - Math.cos(car.heading) * 12;
-    const backY = car.y - Math.sin(car.heading) * 12;
-    const nx = -Math.sin(car.heading);
-    const ny = Math.cos(car.heading);
-    for (const side of [-6, 6]) {
-      skidMarks.push({
-        x1: backX + nx * side,
-        y1: backY + ny * side,
-        x2: backX + nx * side - Math.cos(car.heading) * car.speed * STEP,
-        y2: backY + ny * side - Math.sin(car.heading) * car.speed * STEP,
-        life: SKID_LIFE,
-      });
-    }
-    if (skidMarks.length > 400) skidMarks.splice(0, skidMarks.length - 400);
-  }
-
-  function addDust(car) {
-    if ((!car.offTrack && !car.sliding) || Math.abs(car.speed) < 60) return;
-    if (effectsRandom() >= (car.offTrack ? ART.dustChance : ART.smokeChance)) return;
-    particles.push({
-      x: car.x - Math.cos(car.heading) * 14 + (effectsRandom() - 0.5) * 10,
-      y: car.y - Math.sin(car.heading) * 14 + (effectsRandom() - 0.5) * 10,
-      color: car.offTrack ? ART.dust : ART.smoke,
-      r: 4 + effectsRandom() * 4,
-      life: 1,
-    });
-    if (particles.length > ART.maxParticles) particles.shift();
-  }
-
-  function step() {
-    if (race.phase === PHASE_TITLE) return;
-    const event = stepRace(race, STEP);
-    if (event === 'finished') finishRace();
-    if (race.phase !== PHASE_RACING) return;
-    const player = race.cars[0];
-    const previous = race.cars.map((car) => car.trackIndex);
-    // A finished car keeps circulating on autopilot (a victory lap) instead
-    // of freezing on the asphalt while the field catches up.
-    const playerDrive = player.finished
-      ? driveAutopilot(player, track)
-      : { steer: input.steer(), throttle: input.throttle(), brake: input.braking() };
-    stepCar(player, playerDrive, track, STEP);
-    race.cars.forEach((car, index) => {
-      if (index === 0) return;
-      const drive = driveRival(rivals[index - 1], track, player, STEP);
-      stepCar(car, drive, track, STEP);
-    });
-    race.cars.forEach((car, index) => advanceLapDistance(car, track, previous[index]));
-    for (let a = 0; a < race.cars.length; a += 1) {
-      for (let b = a + 1; b < race.cars.length; b += 1) {
-        separateCars(race.cars[a], race.cars[b]);
-      }
-    }
-    for (const car of race.cars) {
-      addSkids(car);
-      addDust(car);
-    }
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    if (!paused && (race.phase === PHASE_COUNTDOWN || race.phase === PHASE_RACING)) {
-      while (accumulator >= STEP && (race.phase === PHASE_COUNTDOWN || race.phase === PHASE_RACING)) {
-        step();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-    }
-    for (const mark of skidMarks) mark.life -= 1 / 60;
-    for (let i = skidMarks.length - 1; i >= 0; i -= 1) {
-      if (skidMarks[i].life <= 0) skidMarks.splice(i, 1);
-    }
-    for (const p of particles) p.life -= 1 / 30;
-    for (let i = particles.length - 1; i >= 0; i -= 1) {
-      if (particles[i].life <= 0) particles.splice(i, 1);
-    }
-    const player = race.cars[0];
-    audio.update(Math.abs(player.speed), CAR.maxSpeed, player.sliding, race.phase === PHASE_RACING);
-    renderer.draw({ race, skidMarks, particles, bestMs, paused });
-  }
-
-  // Leaving the tab pauses a running race rather than letting it run unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && race.phase === PHASE_RACING) {
-      paused = true;
-      announce('Paused.');
-    }
-  });
-
-  // The grid is set before the title shows, so the cars sit on it behind the panel.
-  startCountdown(race);
-  race.phase = PHASE_TITLE;
-  announce('Sunset Ridge Grand Prix. Press Space or click Start Race.');
+  last=time;
+  const p=event.race.cars[0];
+  audio.update(Math.abs(p.speed),CAR.maxSpeed,p.sliding,!paused&&!onMenu&&!document.hidden,event.race);
   requestAnimationFrame(frame);
 }
+window.addEventListener('resize',paint);
+menu();
+if(shot){
+  if(['race','battle','finish'].includes(shot)){
+    onMenu=false;garage.hide();actions.hidden=false;
+    if(shot==='finish'){
+      const pos=ids.indexOf(setup.track);
+      cup=championship([ids[(pos+1)%3],ids[(pos+2)%3],setup.track]);
+      for(let round=0;round<2;round++){selectEvent(cup.order[round]);stageShot('finish',event);cup.score(event.race.results);}
+      cup.round=2;
+    }
+    selectEvent(setup.track);stageShot(shot,event);if(event.race.phase==='finished')finish();
+  }
+  requestAnimationFrame(()=>{paint();requestAnimationFrame(()=>{paint();window.__shotReady=true;});});
+}else requestAnimationFrame(frame);
 
-if (shot) runShot(shot);
-else runGame();
