@@ -35,6 +35,7 @@ export function createCar(def, x, y, heading) {
  * Returns the lateral slide this step, for skid marks and sound.
  */
 export function stepCar(car, drive, track, dt) {
+  car.brake = drive.brake;
   const dist = track.distanceToCentreline(car.x, car.y, car.trackIndex);
   const near = track.nearest(car.x, car.y, car.trackIndex);
   car.trackIndex = near.index;

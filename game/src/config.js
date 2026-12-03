@@ -75,29 +75,26 @@ export const RUBBER_BAND = 0.16;
 /** Skid marks live this long, in seconds, before fading out. */
 export const SKID_LIFE = 6;
 
-export const PALETTE = {
-  grassLight: '#5d9b4a',
-  grassDark: '#548c43',
-  asphalt: '#3c3f46',
-  asphaltEdge: '#e8e8e8',
-  curbRed: '#d43d2f',
-  curbWhite: '#f2f0e6',
-  startWhite: '#f5f5f5',
-  startBlack: '#1a1a1a',
-  sand: '#c9b078',
-  water: '#4a90c2',
-  tree: '#2f6b2a',
-  treeDark: '#265623',
-  standRoof: '#c94f43',
-  standWall: '#e8ddc8',
-  hudPanel: 'rgba(12, 16, 24, 0.72)',
-  hudText: '#f4f6f8',
-  hudMuted: '#9aa5b1',
-  hudAmber: '#f5a623',
-  titleShade: 'rgba(8, 12, 20, 0.66)',
-};
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best total race time is kept between visits (this browser only). */
+export const FONT = '"Bahnschrift", "Segoe UI", sans-serif';
+export const DISPLAY = '"Arial Black", "Segoe UI", sans-serif';
+export const MONO = 'Consolas, monospace';
 export const BEST_KEY = 'sunset-ridge.best-ms';
+
+export const ART = {
+  sky: ['#cc777c', '#ffa675', '#ffdf9c'],
+  sun: '#fff1ae', halo: '#ffdf954d', clear: '#fff1ae00',
+  far: '#ce857a', mesa: '#a85e59', cliff: '#884d52', ledge: '#e49569',
+  ridge: '#744e55', foothill: '#76745b', fields: ['#b7ac72', '#979d70', '#607961'],
+  sage: '#a7aa74', soil: '#a58162', straw: '#dec58e', glint: '#fff1bd',
+  wood: '#79634c', pine: ['#304c48','#446657','#66815b','#93a16a'],
+  water: '#508086', ripple: '#a2bb9a', shadow: '#24363247',
+  track: ['#505259','#373f4b','#454951'], rubber: '#232c3738',
+  red: '#d95d48', ivory: '#ffedcf', night: '#17292f', steel: '#536465',
+  lamp: '#ff694e', green: '#a4e0a4', gold: '#ffc35e', paper: '#ffefd0',
+  ink: '#20333a', muted: '#b9c9bd', dust: '#e6cc98', smoke: '#c6d0c9',
+  white: '#fff9e8', glass: '#273d4d', glassLight: '#78abb1',
+  crowd: ['#e0b576','#f6dbb2','#5c898a','#d77355','#885b5c'],
+  grainCount: 5500, gritCount: 3600, motionSpeed: 155,
+  speedDisplayScale: 1.05, dustChance: .45, smokeChance: .23, maxParticles: 120,
+  seed: 20261203, plateNumbers: ['07','12','24','38'],
+};

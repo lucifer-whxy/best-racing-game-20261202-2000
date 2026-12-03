@@ -43,6 +43,9 @@ export function gridCars(race) {
     car.y = start.y - start.ty * back + ny * side * 26;
     car.heading = heading;
     car.speed = 0;
+    car.brake = false;
+    car.offTrack = false;
+    car.sliding = false;
     car.lapDistance = -back;
     car.trackIndex = 0;
     car.finished = false;

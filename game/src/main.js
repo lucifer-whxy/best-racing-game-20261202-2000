@@ -7,12 +7,14 @@
 // (with &seed=N) stages that scene instead of running the loop, paints it
 // twice and sets window.__shotReady for a screenshot.
 
-import { BEST_KEY, CAR, RACERS, SKID_LIFE, STEP } from './config.js';
+import { createRandom } from './random.js';
+import { ART, BEST_KEY, CAR, RACERS, SKID_LIFE, STEP } from './config.js';
 import { createTrack } from './track.js';
 import { advanceLapDistance, createCar, separateCars, stepCar } from './car.js';
 import { createRival, driveAutopilot, driveRival } from './opponents.js';
 import {
   PHASE_COUNTDOWN,
+  PHASE_FINISHED,
   PHASE_RACING,
   PHASE_TITLE,
   createRace,
@@ -30,7 +32,8 @@ const MAX_FRAME = 0.25;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : 20261203;
+const seed = Number.isInteger(seedParam) ? seedParam : ART.seed;
+const effectsRandom = createRandom(seed);
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
@@ -151,20 +154,22 @@ function runGame() {
   }
 
   function addDust(car) {
-    if (!car.offTrack || Math.abs(car.speed) < 60) return;
-    if (Math.random() < 0.5) return;
+    if ((!car.offTrack && !car.sliding) || Math.abs(car.speed) < 60) return;
+    if (effectsRandom() >= (car.offTrack ? ART.dustChance : ART.smokeChance)) return;
     particles.push({
-      x: car.x - Math.cos(car.heading) * 14 + (Math.random() - 0.5) * 10,
-      y: car.y - Math.sin(car.heading) * 14 + (Math.random() - 0.5) * 10,
-      r: 4 + Math.random() * 4,
+      x: car.x - Math.cos(car.heading) * 14 + (effectsRandom() - 0.5) * 10,
+      y: car.y - Math.sin(car.heading) * 14 + (effectsRandom() - 0.5) * 10,
+      color: car.offTrack ? ART.dust : ART.smoke,
+      r: 4 + effectsRandom() * 4,
       life: 1,
     });
-    if (particles.length > 120) particles.splice(0, particles.length - 120);
+    if (particles.length > ART.maxParticles) particles.shift();
   }
 
   function step() {
     if (race.phase === PHASE_TITLE) return;
     const event = stepRace(race, STEP);
+    if (event === 'finished') finishRace();
     if (race.phase !== PHASE_RACING) return;
     const player = race.cars[0];
     const previous = race.cars.map((car) => car.trackIndex);
@@ -189,7 +194,6 @@ function runGame() {
       addSkids(car);
       addDust(car);
     }
-    if (event === 'finished') finishRace();
   }
 
   function frame(now) {

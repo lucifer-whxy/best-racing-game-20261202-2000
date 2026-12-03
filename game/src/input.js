@@ -48,9 +48,10 @@ export function createInput(canvas) {
   });
   canvas.addEventListener('pointerdown', (event) => {
     const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 1280, rect.height / 720);
     click = {
-      x: ((event.clientX - rect.left) / rect.width) * 1280,
-      y: ((event.clientY - rect.top) / rect.height) * 720,
+      x: (event.clientX - rect.left - (rect.width - 1280 * scale) / 2) / scale,
+      y: (event.clientY - rect.top - (rect.height - 720 * scale) / 2) / scale,
     };
     actions |= ACTION_CONFIRM;
   });

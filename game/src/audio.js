@@ -1,3 +1,6 @@
+import { createRandom } from './random.js';
+import { ART } from './config.js';
+
 // Synthesised sound: an engine hum whose pitch follows speed, and a
 // skid hiss when the tyres slide. Everything is built from oscillators,
 // so there are no audio files; every call is guarded, so a browser with
@@ -41,7 +44,8 @@ export function createAudio() {
       const length = context.sampleRate;
       const buffer = context.createBuffer(1, length, context.sampleRate);
       const data = buffer.getChannelData(0);
-      for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+      const noise = createRandom(ART.seed);
+      for (let i = 0; i < length; i += 1) data[i] = noise() * 2 - 1;
       skidSource = context.createBufferSource();
       skidSource.buffer = buffer;
       skidSource.loop = true;

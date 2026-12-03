@@ -163,6 +163,7 @@ export function createTrack(seed = 20261203) {
   }
 
   return {
+    seed,
     points,
     length,
     count,
